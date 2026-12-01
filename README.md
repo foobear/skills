@@ -168,7 +168,7 @@ of the install command, which takes any number of skill names.
 ### ⬆️ [`/upgrade-dependencies`](skills/upgrade-dependencies/SKILL.md)
 
 > Runs a dependency upgrade round: lists every available upgrade, majors and runtime versions
-> included, lets you pick with a traffic-light table, then upgrades commit by commit. Reads the
+> included, lets you pick from a selection table, then upgrades commit by commit. Reads the
 > changelogs so config and code follow the bump, re-bases copied-in config files on the current
 > template while keeping your customizations, adds the tests an upgrade lacks before making it,
 > verifies each commit (with screenshots where the look could change), and hands over what is

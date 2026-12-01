@@ -3,7 +3,7 @@ name: upgrade-dependencies
 description: >-
   Runs a dependency upgrade round for a project: lists every available upgrade (including majors
   the project has pinned against, and runtime versions such as Ruby or Node), lets the human pick
-  with a traffic-light table, then does the chosen upgrades commit by commit. Reads changelogs so
+  from a selection table, then does the chosen upgrades commit by commit. Reads changelogs so
   that config and code follow the version bump, re-bases copied-in config files on the library's
   current template while keeping the project's customizations, adds the tests an upgrade lacks
   before making it, verifies each commit (with screenshots where the look could change), and
@@ -94,7 +94,7 @@ of pin locations; a runtime upgrade has to touch all of them.
 
 **Cooldowns.** Check what minimum release age each package manager is configured with (e.g.
 pnpm's `minimumReleaseAge`, Bundler's cooldown setting). If none is configured, hold back
-releases younger than a week and say so in the table.
+releases younger than a week and say so in the round notes (see Phase 2).
 
 **Candidates.** List outdated dependencies per package manager, without restricting the output to
 the declared ranges (e.g. `bundle outdated` without `--strict`, `pnpm outdated`). For every
@@ -104,9 +104,9 @@ candidate, find out which of these it is:
 - a major, or an upgrade that is likely to need substantial follow-up work: a row of its own.
   Likely means the library ships generators, migrations or config templates, or the project
   holds a file that its installer generated (an initializer, a config file, a CI template),
-- blocked by another dependency's constraint (e.g. gem A requires B `< 6`): not choosable until
+- blocked by another dependency's constraint (e.g. gem A requires B `< 6`): held back until
   that owner relaxes; show it with the blocker's name,
-- held back by a cooldown: not choosable today; show the date it becomes available.
+- in a cooldown: held back until the date it becomes available; show that date.
 
 For a runtime or tool (Ruby, Node, the package manager itself), look up the newest patch of the
 release line the project is on and the newest release line, and offer each as a row. A release
@@ -133,8 +133,8 @@ fixes separately:
 Mark what you find on the row with the security mark (see Phase 2), also on rows a cooldown
 holds back: the human may decide that such a fix is worth bypassing the cooldown for, and needs
 to see it to decide. When neither an audit tool nor the advisory database is available, say so
-above the table, so the human knows security relevance was not checked. Do not install an audit
-tool for this.
+in the round notes, so the human knows security relevance was not checked. Do not install an
+audit tool for this.
 
 For each advisory, judge whether the application is affected, and give a short reason:
 
@@ -154,24 +154,32 @@ Phase 2). Transitive packages and the sweep follow in Phase 3.
 **The project's checks.** Use the `/pass-all-checks` skill's enumeration step to learn the
 project's linters, test runners, license check and asset build, and how the project runs them.
 Run the fast ones (linters, JS tests, build) once before changing anything, so that a failure
-later is known to be new.
+later is known to be new. A check that already fails goes into the round notes; leave it alone
+unless the human asks you to fix it.
 
 ## Phase 2: Select
 
-Print the candidate table and let the human choose. Every selectable row starts yellow.
+Print the candidate table and let the human choose. Every row that is not held back starts
+undecided.
 
 ```
 | # | | Upgrade | From → To | Notes |
 |---|---|---|---|---|
-| 1 | 🟡 | Ruby | 4.0.6 → 4.0.9 | pinned in .ruby-version, Dockerfile (2 stages), CI image |
-| 2 | 🟡 | Node.js | 24.18.0 → 24.22.1 | **security:** CVE-2026-NNNNN, likely not affected (Node only builds assets); .nvmrc, Dockerfile asset stage |
-| 3 | 🟡 | Sweep: minor and patch updates | 23 gems, 14 packages | **security:** rack GHSA-aaaa-bbbb-cccc, likely affected (app accepts multipart uploads); notable: rails 8.1.3 → 8.1.4, view_component 4.16 → 4.17 |
-| 4 | 🟡 | good_job | 4.19 → 4.22 | minor, but ships 20 update migrations and a renamed setting |
-| 5 | 🟡 | vitest | 4.1 → 5.0 | major; migration guide lists changed defaults |
-| 6 | 🟡 | ransack | 4.3 → 5.0 | major; Gemfile pins `~> 4.0` with comment "5 breaks our sort helper" |
-| 7 | 🟡 | acme-charts | 2.3 → 2.4 | **license:** MIT → BUSL-1.1 |
-| 8 | ⚪ | rubyzip | 2.4 → 3.0 | blocked: license_finder requires `< 3` |
-| 9 | ⚪ | makandra-rubocop | 17 → 18 | cooldown until 2026-10-29 |
+| 1 | ❓ | Ruby | 4.0.6 → 4.0.9 | pinned in .ruby-version, Dockerfile (2 stages), CI image |
+| 2 | ❓ | Node.js | 24.18.0 → 24.22.1 | **security:** CVE-2026-NNNNN, likely not affected (Node only builds assets); .nvmrc, Dockerfile asset stage |
+| 3 | ❓ | Sweep: minor and patch updates | 23 gems, 14 packages | **security:** rack GHSA-aaaa-bbbb-cccc, likely affected (app accepts multipart uploads); notable: rails 8.1.3 → 8.1.4, view_component 4.16 → 4.17 |
+| 4 | ❓ | good_job | 4.19 → 4.22 | minor, but ships 20 update migrations and a renamed setting |
+| 5 | ❓ | vitest | 4.1 → 5.0 | major; migration guide lists changed defaults |
+| 6 | ❓ | ransack | 4.3 → 5.0 | major; Gemfile pins `~> 4.0` with comment "5 breaks our sort helper" |
+| 7 | ❓ | acme-charts | 2.3 → 2.4 | **license:** MIT → BUSL-1.1 |
+| 8 | ⬜ | rubyzip | 2.4 → 3.0 | blocked: license_finder requires `< 3` |
+| 9 | ⬜ | makandra-rubocop | 17 → 18 | cooldown until 2026-10-29 |
+
+❓ undecided · ➕ do · ➖ skip · ⬜ held back
+
+- No cooldown configured; releases younger than 7 days are held back.
+- Security not checked for npm: no audit tool, advisory database unreachable.
+- Already failing before this round: stylelint (2 files). Left alone.
 ```
 
 Two marks lead the notes wherever they apply, in bold so that they stand out:
@@ -184,31 +192,51 @@ Two marks lead the notes wherever they apply, in bold so that they stand out:
 On the sweep row, name the package with each mark. A mark stays on its row in every reprint of
 the table, in the report and in the final table.
 
-The lights:
+What concerns the whole round rather than one row goes into round notes, one line each, under
+the legend: a default cooldown, security relevance that could not be checked, checks that
+already failed before the round. Leave the block out when there is nothing to say. Never put
+such a note above the table, where it scrolls out of view.
 
-- 🟡 undecided. Every selectable row starts here; the notes column may carry your
-  recommendation, the light may not.
-- 🟢 do it.
-- 🔴 skip it this round.
-- ⚪ not selectable (blocked, in cooldown). Shown for information, never asked about. When the
-  human turns such a row green anyway, e.g. for a security fix inside the cooldown, do the
-  upgrade through the package manager's exception mechanism or by installing the exact version,
-  and say so in the summary.
+The icons while the human chooses:
 
-The human switches lights by typing row numbers:
+- ❓ undecided. Every row that is not held back starts here; the notes column may carry your
+  recommendation, the icon may not.
+- ➕ do it.
+- ➖ skip it this round.
+- ⬜ held back (blocked, in cooldown). Not asked about, but the human may include it anyway,
+  e.g. for a security fix inside the cooldown. Then do what it takes and say so in the
+  summary: for a cooldown, the package manager's exception mechanism or the exact version; for
+  a block, also upgrading or replacing the blocker, which Phase 3 checks like a row of its own.
 
-- A bare number, `+1`, `do 1`, `yes 1` or similar turns a row green.
-- `-1`, `skip 1`, `drop 1`, `no 1` or similar turns it red.
+After `go`, the icon of a ➕ row tells what happens to it:
+
+- 💬 waiting for the human: a numbered decision in the Phase 3 report, or a row that grew in
+  Phase 4. The notes say what is asked. Once answered, the row goes back to ➕ or on to ❌; a
+  row the human skips at the Phase 3 pause becomes ➖.
+- ✅ done: committed. Phase 5 can still turn it into 💬 or ❌ when a failure cannot be fixed in
+  its commit.
+- ❌ not done: settled that it will not happen this round, by the human's answer or because
+  nothing would make it work. The notes say why.
+
+➖ and ⬜ rows keep their icons. Under every table, print a legend line: while the human
+chooses, with the four choosing icons; from then on, with the icons the table shows.
+
+When the human or their instructions ask for other icons, use those, in the legend too.
+
+The human decides rows by typing row numbers:
+
+- A bare number, `+1`, `do 1`, `yes 1` or similar includes a row (➕).
+- `-1`, `skip 1`, `drop 1`, `no 1` or similar skips it (➖).
 - Lists and ranges work: `1 3 5`, `2-4`, `-6 -7`.
-- `rest green` or `rest red` resolves every yellow row at once; `all` and `none` are the same
-  for every selectable row.
-- `go` starts the work. It is only valid when no yellow row remains; otherwise re-print the
-  table and ask about the yellow rows.
+- `rest +` or `rest -` decides every undecided row at once; `all` and `none` are the same for
+  every row that is not held back.
+- `go` starts the work. It is only valid when no undecided row remains; otherwise re-print the
+  table and ask about the undecided rows.
 
 Anything else is prose and gets a prose answer, e.g. a question about what row 4 would change.
-Re-print the whole table after every reply, table first and your text after it; assume anything
-printed before the table scrolls out of view. Row numbers are stable for the whole round, also
-in the summary at the end.
+Re-print the whole table with its legend and round notes after every reply, table first and your
+text after it; assume anything printed before the table scrolls out of view. Row numbers are
+stable for the whole round, also in the summary at the end.
 
 The human may turn a row into a replacement: another library instead of the new version (a fork
 with an acceptable license, a different test runner). Treat it like a major, with its own commit
@@ -217,16 +245,33 @@ migration, use it as the reference for config, versions and CI.
 
 ## Phase 3: Check
 
-For every green row, find out what the upgrade needs besides the version number, and report it
+For every included row, find out what the upgrade needs besides the version number, and report it
 before changing anything.
+
+**The sweep first.** Compute the sweep before anything else, in a scratch worktree or with the
+lockfile reset afterwards, so that the project stays unchanged until Phase 4; the paragraphs
+below use its result. Check it for two things the human has not chosen. A new major, because a
+range allowed it or a transitive dependency did: hold it back, compute the sweep again, and add
+the major to the table as a row of its own. A release younger than the cooldown, transitive ones
+included: where the package manager does not enforce the cooldown itself, hold each such package
+at its newest release outside the cooldown. Hold back in the lockfile, e.g. by constraining the
+package only while you resolve, so that no pin stays in the manifest for a hold that ends within
+days. Both show up in the report below.
+
+**Notable bumps in the sweep.** Skim the sweep's lockfile diff for notable bumps: the framework,
+libraries with generators or migrations, anything whose minor releases are known to carry
+deprecations. Check them like a row, as described below. Small follow-ups (a renamed setting, a
+few style fixes) are made in the sweep commit and listed in the report. When a sweep item turns
+out to need substantial work, take it out of the sweep and give it a commit of its own; say so
+in the report.
 
 **Read before you bump.** Read the changelog, release notes or upgrade guide for the range
 between the project's version and the target. Look for: renamed or removed settings, changed
 defaults, removed or changed APIs the project uses, new or changed generators, new migrations,
-new required peer dependencies, new runtime requirements (`engines`, `required_ruby_version`),
-and license changes. Also check what a direct upgrade drags along: a transitive major that rides
-in with it (e.g. a linter pulling in a new major of a parser) is checked as part of this row, not
-as a row of its own.
+new required peer dependencies, and new runtime requirements (`engines`,
+`required_ruby_version`). Also check what a direct upgrade drags along: a transitive major that
+rides in with it (e.g. a linter pulling in a new major of a parser) is checked as part of this
+row, not as a row of its own.
 
 **Other dependencies count, too.** A changed behaviour can break another library that relies on
 it, not only the project's own code: an upload library whose records now copy their files on
@@ -234,44 +279,29 @@ it, not only the project's own code: an upload library whose records now copy th
 work on a hot path (a request, a sign-in, a bulk job), measure it.
 
 **Rows that touch each other.** A resolver accepts combinations that break at runtime, e.g. the
-old version of a plugin with the new major of the library it calls. For green rows that depend on
-each other, check that the old version of one works with the new version of the other. Where it
-does not, that fixes the commit order, or the two share a commit.
+old version of a plugin with the new major of the library it calls. For included rows that
+depend on each other, check that the old version of one works with the new version of the
+other. Where it does not, that fixes the commit order, or the two share a commit.
 
-**Test coverage.** For each green row and each notable bump in the sweep, find the tests that
+**Test coverage.** For each included row and each notable bump in the sweep, find the tests that
 exercise the project's use of the library, and name the behaviour an upgrade could break that
 nothing tests. Draft only the tests needed to prove the upgrade; they go into a commit before
 it. In a Rails project, use the `/effective-rails-testing` skill to pick the kind of test.
 
-**What could look different.** For each green row, name what the upgrade could change in how the
-application looks, and how you will check it in Phase 5: renamed or redrawn icons, changed SVG
-or HTML output, a new version of a CSS framework. Behaviour a human would otherwise click
+**What could look different.** For each included row, name what the upgrade could change in how
+the application looks, and how you will check it in Phase 5: renamed or redrawn icons, changed
+SVG or HTML output, a new version of a CSS framework. Behaviour a human would otherwise click
 through (a replaced editor, a changed form widget) gets a test instead, under the tests-first
 rule.
 
-**Sweep rows, too.** After computing the sweep, skim the lockfile diff for notable bumps: the
-framework, libraries with generators or migrations, anything whose minor releases are known to
-carry deprecations. Read their notes the same way. Small follow-ups (a renamed setting, a few
-style fixes) are made in the sweep commit and listed in the report. When a sweep item turns out
-to need substantial work, take it out of the sweep and give it a commit of its own; say so in
-the report.
-
-**What the sweep must not bring along.** Check the computed sweep for two things the human has
-not chosen. A new major, because a range allowed it or a transitive dependency did: hold it
-back, compute the sweep again, and add the major to the table as a row of its own. A release
-younger than the cooldown, transitive ones included: where the package manager does not enforce
-the cooldown itself, hold each such package at its newest release outside the cooldown. Hold
-back in the lockfile, e.g. by constraining the package only while you resolve, so that no pin
-stays in the manifest for a hold that ends within days. Both show up in the report below.
-
-**License changes.** For every green row and the computed sweep, transitive packages included,
-compare each package's declared license before and after: with the project's license tool, or
-from the packages' metadata where it has none. Mark every change on its row (see Phase 2). A new
-license that the project's license tooling already permits needs nothing more. A new identifier
-for the same license (e.g. its SPDX name) may get a permit, with a reason that says so. Every
-other change is the human's decision: a license the tooling does not permit, or any change in a
-project without license tooling. Put it in the report as a numbered decision, and never permit a
-new license yourself.
+**License changes.** For every included row and the sweep, transitive packages included, compare
+each package's declared license before and after: with the project's license tool, or from the
+packages' metadata where it has none. Mark every change on its row (see Phase 2). A new license
+that the project's license tooling already permits needs nothing more. A new identifier for the
+same license (e.g. its SPDX name) may get a permit, with a reason that says so. Every other
+change is the human's decision: a license the tooling does not permit, or any change in a
+project without license tooling. Put it in the report as a numbered decision, and never permit
+a new license yourself.
 
 **Copied-in config files.** When the project holds a file that the library's installer generated
 (an initializer, a config template, a CI snippet), re-base it instead of patching it:
@@ -288,15 +318,15 @@ new license yourself.
 what it would do. Note whether the migrations it adds are guarded and idempotent, and whether
 they need anything on deploy.
 
-**Report, then pause.** Print the table again, then one block per green row saying what the
-upgrade needs: nothing but the bump, or the config changes, code changes, generator runs,
-migrations, tests to add, visual checks and license changes that you found, each in one line. Keep it short, the
-report is for deciding: list the decisions the human has to make, numbered and with your
-recommendation, and give details when asked. Ask together for the permissions the work will
-need: new dependencies, a tool for the visual checks that the project lacks, and whether you
-may push the branch (e.g. so that CI runs the suite), unless the human's instructions or the
-project's already settle that. The human may turn rows red here, or ask questions. Go on when
-they confirm.
+**Report, then pause.** Print the table again, with 💬 on each row that has a numbered decision,
+then one block per included row saying what the upgrade needs: nothing but the bump, or the
+config changes, code changes, generator runs, migrations, tests to add, visual checks and
+license changes that you found, each in one line. Keep it short, the report is for deciding:
+list the decisions the human has to make, numbered and with your recommendation, and give
+details when asked. Ask together for the permissions the work will need: new dependencies, a
+tool for the visual checks that the project lacks, and whether you may push the branch (e.g. so
+that CI runs the suite), unless the human's instructions or the project's already settle that.
+The human may still skip rows here, or ask questions. Go on when they confirm.
 
 ## Phase 4: Apply and commit
 
@@ -308,8 +338,9 @@ dependency order: a library before the plugin that needs its new version (e.g. a
 a bundler plugin), a linter before the cops that come with it.
 
 **Tests first.** A row's new tests come in a commit right before it; tests for a notable bump in
-the sweep come right before the sweep. Run them green on the old version. For a test you expect the upgrade to break, bump the version without the fix, watch the
-test go red, then make the fix.
+the sweep come right before the sweep. Run them green on the old version. For a test you expect
+the upgrade to break, bump the version without the fix, watch the test go red, then make the
+fix.
 
 **Making an upgrade.** Change the declared range in the manifest and let the package manager
 resolve conservatively (e.g. `bundle update <gem> --conservative`, `pnpm update <package>`),
@@ -323,8 +354,20 @@ hold that back too.
 
 **When a row grows.** When an upgrade turns out to need much more work than the Phase 3 report
 said (code changes across many files, a dependency it breaks, a migration that rewrites data),
-stop that row and leave its commits out of the branch. Finish the rows that do not depend on
-it, then ask the human about it with what you found.
+stop that row, set it to 💬 and leave its commits out of the branch. Finish the rows that do
+not depend on it, then ask the human about it with what you found.
+
+**Progress.** After each row, print one line with its icon, its row number, its place in the
+order of work and its name. A 💬 or ❌ line ends with a short reason. A row's test commits get
+no line of their own. With row 2 skipped:
+
+```
+✅ #1 (1/5) · Ruby 4.0.6 → 4.0.9
+✅ #3 (2/5) · Sweep: minor and patch updates
+💬 #4 (3/5) · good_job 4.19 → 4.22 (needs your input: a migration rewrites data)
+✅ #5 (4/5) · vitest 4.1 → 5.0
+❌ #6 (5/5) · ransack 4.3 → 5.0 (5.0 breaks sorting; the fix is not released yet)
+```
 
 **Runtime upgrades.** Touch every pin location from the discovery list in one commit, including
 Dockerfile stages, the CI image reference and the docs. When the CI image is built from a
@@ -372,7 +415,8 @@ Every commit must stand on its own, so that `git bisect` and partial reverts wor
 declares, install dependencies from the lockfile, and run the fast checks from discovery:
 linters, JS tests, license check, asset build. Worktrees run in parallel; where worktrees are not
 available, a scratch clone of the repository does the same. Fix a failure in the commit that
-caused it (amend or fixup into it), not in a trailing fix commit. After regrouping commits
+caused it (amend or fixup into it), not in a trailing fix commit; when that is not possible,
+the row's ✅ becomes 💬 or ❌, with a progress line saying so. After regrouping commits
 (squash, fold, reorder), compare their trees (`git log --format=%T`) with the trees you already
 verified: a commit whose tree passed before needs no new run.
 
@@ -383,31 +427,32 @@ checks for every commit whose tree changed.
 **Visual checks:** check each item Phase 3 named yourself, on the reviewed commits. Start with
 what needs no browser: for an icon library, check that every icon name the project uses still
 exists in the new version (a missing icon usually renders as nothing and raises no error), and
-compare the old and new SVG source of each. Where only rendering shows the difference, take screenshots on the commit
-before the upgrade and on the upgrade commit, with the same browser, viewport and data, and
-with animations off. Reach pages behind a login, or pages that need records, through the
-project's own browser test setup (Capybara, Playwright, Cypress). Keep the screenshots out of
-the repository. Compare each pair by pixel diff with a small threshold, since fonts and
-antialiasing vary slightly between runs, then look at every pair that differs. Fix a breakage
-in the upgrade's commit, name an intended change (a redrawn icon) in the summary, and hand the
-human the before and after image of anything you cannot explain. After a fix, re-run the fast
-checks for that commit.
+compare the old and new SVG source of each. Where only rendering shows the difference, take
+screenshots on the commit before the upgrade and on the upgrade commit, with the same browser,
+viewport and data, and with animations off. Reach pages behind a login, or pages that need
+records, through the project's own browser test setup (Capybara, Playwright, Cypress). Keep the
+screenshots out of the repository. Compare each pair by pixel diff with a small threshold, since
+fonts and antialiasing vary slightly between runs, then look at every pair that differs. Fix a
+breakage in the upgrade's commit, name an intended change (a redrawn icon) in the summary, and
+hand the human the before and after image of anything you cannot explain. After a fix, re-run
+the fast checks for that commit.
 
 **On the final tree:** run the full suite through the `/pass-all-checks` skill. It comes last so
 that no later fold invalidates it. For a small suite you may run it per commit instead.
 
 ## Phase 6: Hand off
 
-Print the final table with its lights, then a summary with these parts:
+Print the final table, in which every ➕ row has become ✅, ❌ or 💬, with its legend and round
+notes, then a summary with these parts:
 
 - **Commits**, oldest first, each with one line on what it changed beyond the version number.
-- **What the human still has to do**: look at the visual differences you could not explain,
-  with their before and after images; decide about tests that only proved an upgrade; install
-  the new runtime locally, run the install command for their own environment, rebuild and push
-  a CI image, set or rename an environment variable on the servers, confirm a hostname, push
-  the branch if you did not. Say plainly what you could not verify (image builds, CI, deploys)
-  and what would confirm it.
-- **Held back**: rows kept red by the human, rows you stopped because they grew, rows in
+- **What the human still has to do**: answer the open questions of the 💬 rows; look at the
+  visual differences you could not explain, with their before and after images; decide about
+  tests that only proved an upgrade; install the new runtime locally, run the install command
+  for their own environment, rebuild and push a CI image, set or rename an environment variable
+  on the servers, confirm a hostname, push the branch if you did not. Say plainly what you
+  could not verify (image builds, CI, deploys) and what would confirm it.
+- **Held back**: rows the human skipped (➖), rows not done (❌) with the reason, rows in
   cooldown with the date they become available, rows blocked by another dependency with the
   blocker's name. Suggest when to run the next round.
 
