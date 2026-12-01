@@ -108,6 +108,10 @@ candidate, find out which of these it is:
   that owner relaxes; show it with the blocker's name,
 - in a cooldown: held back until the date it becomes available; show that date.
 
+Minor and patch updates in a cooldown may share one held-back row that lists each with its date,
+but only those without a security fix. A held-back update with a security fix always gets a row
+of its own, so that the human can include just that one.
+
 For a runtime or tool (Ruby, Node, the package manager itself), look up the newest patch of the
 release line the project is on and the newest release line, and offer each as a row. A release
 line is the version that may break things: Ruby's minor versions (3.4, 4.0), Node's majors (22,
@@ -127,22 +131,23 @@ fixes separately:
   repository before you report it: unrelated projects can share a package name.
 - When a hosting platform CLI is configured (`gh`, `glab`), read the repository's dependency
   alerts there.
-- For runtime candidates (Ruby, Node, the package manager), read the release announcements:
-  they say when a release is a security release.
+- For runtime candidates (Ruby, Node, the package manager) and for every release younger than
+  the cooldown, read the release announcement or changelog. An advisory is often published days
+  after the fix, so a fresh release can carry a security fix that no advisory names yet.
 
-Mark what you find on the row with the security mark (see Phase 2), also on rows a cooldown
-holds back: the human may decide that such a fix is worth bypassing the cooldown for, and needs
-to see it to decide. When neither an audit tool nor the advisory database is available, say so
-in the round notes, so the human knows security relevance was not checked. Do not install an
-audit tool for this.
+Check every package, not every row: each one in the sweep and each held-back one, too. Mark
+what you find with the security mark (see Phase 2), also on held-back rows: the human may
+decide that such a fix is worth bypassing the cooldown for, and needs to see it to decide. When
+neither an audit tool nor the advisory database is available, say so in the round notes, so the
+human knows security relevance was not checked. Do not install an audit tool for this.
 
-For each advisory, judge whether the application is affected, and give a short reason:
+For each security fix, judge whether the application is affected, and give a short reason:
 
-- *likely affected*: the project uses what the advisory names (the function, the parser, the
+- *likely affected*: the project uses what the fix concerns (the function, the parser, the
   config option) in code that runs in production.
 - *likely not affected*: only with evidence, e.g. the package is a development or test
   dependency, the vulnerable function is never called, or the feature is switched off.
-- *unclear*: everything else, including an advisory too vague to check against the code.
+- *unclear*: everything else, including a fix described too vaguely to check against the code.
 
 A wrong *likely not affected* can talk the human out of a fix they need, so when in doubt,
 write *unclear*.
@@ -174,6 +179,8 @@ undecided.
 | 7 | ❓ | acme-charts | 2.3 → 2.4 | **license:** MIT → BUSL-1.1 |
 | 8 | ⬜ | rubyzip | 2.4 → 3.0 | blocked: license_finder requires `< 3` |
 | 9 | ⬜ | makandra-rubocop | 17 → 18 | cooldown until 2026-10-29 |
+| 10 | ⬜ | acme-zip | 3.7.0 → 3.7.1 | **security:** GHSA-cccc-dddd-eeee, likely affected (app builds ZIP exports); cooldown until 2026-10-27 |
+| 11 | ⬜ | Minor and patch updates in cooldown | 6 packages | eslint 10.16.0 (2026-10-26), autoprefixer 10.7.1 (2026-10-27), puma 8.1.4 (2026-10-28), … |
 
 ❓ undecided · ➕ do · ➖ skip · ⬜ held back
 
@@ -184,8 +191,9 @@ undecided.
 
 Two marks lead the notes wherever they apply, in bold so that they stand out:
 
-- **security:** with the IDs of the advisories the upgrade fixes (CVE or GHSA), each with
-  whether the application is likely affected and why (see Phase 1),
+- **security:** with the IDs of the advisories the upgrade fixes (CVE or GHSA), or, where no
+  advisory exists yet, a short quote from the release notes (`release notes: "fixes XSS in
+  [up-follow]"`); each with whether the application is likely affected and why (see Phase 1),
 - **license:** with the old and the new license (`MIT → BUSL-1.1`), for every change, also one the
   project's license tooling already permits.
 
