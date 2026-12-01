@@ -64,6 +64,8 @@ next, and every skill also works on its own.
 > process. They are optional: leave any of them out and the agent tells you in one line what
 > is missing and what it does instead. Drop `--global` to install into the current project instead
 > of your user account.
+>
+> If you work on Rails apps, add `effective-rails-testing` to the list.
 
 </details>
 
@@ -168,8 +170,9 @@ of the install command, which takes any number of skill names.
 > Runs a dependency upgrade round: lists every available upgrade, majors and runtime versions
 > included, lets you pick with a traffic-light table, then upgrades commit by commit. Reads the
 > changelogs so config and code follow the bump, re-bases copied-in config files on the current
-> template while keeping your customizations, verifies each commit, and hands over what is left
-> for you to do.
+> template while keeping your customizations, adds the tests an upgrade lacks before making it,
+> verifies each commit (with screenshots where the look could change), and hands over what is
+> left for you to do.
 
 <details>
 <summary>Install this skill</summary>
@@ -185,6 +188,8 @@ of the install command, which takes any number of skill names.
 > process. They are optional: leave any of them out and the agent tells you in one line what
 > is missing and what it does instead. Drop `--global` to install into the current project instead
 > of your user account.
+>
+> If you work on Rails apps, add `effective-rails-testing` to the list.
 
 </details>
 

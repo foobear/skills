@@ -5,10 +5,11 @@ description: >-
   the project has pinned against, and runtime versions such as Ruby or Node), lets the human pick
   with a traffic-light table, then does the chosen upgrades commit by commit. Reads changelogs so
   that config and code follow the version bump, re-bases copied-in config files on the library's
-  current template while keeping the project's customizations, verifies each commit, and hands
-  over a summary of what the human still has to do. Use when the user asks to upgrade or update
-  dependencies, libraries, gems or packages, to run `bundle update` or `pnpm update`, or to check
-  what a version bump needs besides the new number.
+  current template while keeping the project's customizations, adds the tests an upgrade lacks
+  before making it, verifies each commit (with screenshots where the look could change), and
+  hands over a summary of what the human still has to do. Use when the user asks to upgrade or
+  update dependencies, libraries, gems or packages, to run `bundle update` or `pnpm update`, or
+  to check what a version bump needs besides the new number.
 # Names the session on the human's next prompt, unless they named it already.
 hooks:
   UserPromptSubmit:
@@ -40,6 +41,7 @@ standard skill locations. A skill you do not find there is missing.
 | `/work-in-branch` | Puts the upgrade commits on a feature branch before the first change. |
 | `/pass-all-checks` | Enumerates the project's checks during discovery and runs the full suite on the final tree. |
 | `/self-review` | Reviews the hand-written changes (config alignment, code adaptations) before the hand-off. |
+| `/effective-rails-testing` | Picks the kind of test to add before an upgrade when the project is a Rails app. |
 
 If all are available, say nothing about it and go on. For each missing skill, say in one
 line that it is missing and what you use instead: another skill you have that fills the
@@ -49,19 +51,30 @@ or what to substitute, and never install anything yourself.
 
 ## Rules
 
-These four rules shape every round. The phases below only spell out how to follow them.
+These rules shape every round. The phases below only spell out how to follow them.
 
 - **Minor and patch upgrades stay together in one sweep commit.** Nobody reviews thirty
-  one-line bumps separately.
-- **A larger upgrade gets its own commit.** Larger means: a new major version, or an upgrade
-  whose follow-up work is more than a few small edits: a generator run, migrations, a config
-  file re-based on a new template, code changes beyond a handful of lines, even when the
-  version is a minor one. Small follow-ups stay in the sweep commit: a renamed setting, two
+  one-line bumps separately. Small follow-ups stay in the sweep commit: a renamed setting, two
   files with style fixes after a linter update.
+- **Follow-up work, not the version number, earns an upgrade its own commit.** An upgrade whose
+  follow-up work is more than a few small edits gets its own commit: a generator run,
+  migrations, a config file re-based on a new template, code changes beyond a handful of lines,
+  even when the version is a minor one. Majors that need nothing but a lockfile change or a
+  range bump share one commit outside the sweep (`Upgrade to json 3, prism 2 and rouge 5`); a
+  bisect that lands there has only those few to try. Upgrades that only work together share a
+  commit, e.g. a library and the plugin that needs its new major, and a code change made only
+  for an upgrade (moving to the API the new version keeps) goes into that upgrade's commit.
 - **Majors are offered, never forced.** Offer every available major, including the ones the
   project's manifest pins against (`~> 1.2`, `^1.2.0`): a pin alone is not a reason to skip.
   A comment next to the pin that gives a reason *is* worth surfacing; the human decides.
-  Each major is a separate choice and a separate commit.
+  Each major is a separate choice.
+- **Tests come before the upgrade.** Before each upgrade that has a row of its own, and before
+  each notable bump in the sweep (see Phase 3), check whether the project's tests exercise how
+  it uses that library. Where meaningful coverage is missing, add it in a commit before the
+  upgrade, so the tests pass on the old version and then prove that the new one did not break
+  anything. Add only what an upgrade could break, not a test suite for the library. A test that
+  only proved the upgrade and has no use afterwards is listed in the hand-off; the human
+  decides whether it stays.
 - **The version number is not the upgrade.** Read the changelog or upgrade guide between the
   old and the new version, and make the project follow it: renamed settings, changed defaults,
   removed APIs, new generators, new migrations. A config file that an installer once copied
@@ -95,24 +108,48 @@ candidate, find out which of these it is:
   that owner relaxes; show it with the blocker's name,
 - held back by a cooldown: not choosable today; show the date it becomes available.
 
+For a runtime or tool (Ruby, Node, the package manager itself), look up the newest patch of the
+release line the project is on and the newest release line, and offer each as a row. A release
+line is the version that may break things: Ruby's minor versions (3.4, 4.0), Node's majors (22,
+24). For Node, the newest line is the newest LTS.
+
 **Security relevance.** The outdated listings show version numbers only, so look for security
 fixes separately:
 
 - Run the audit each package manager offers against the lockfile (e.g. `pnpm audit`,
   `npm audit`, `bundle-audit check --update` when the project has bundler-audit). They report
   published advisories with the fixed version.
+- Where the project has no audit tool for a package manager, the GitHub advisory database
+  answers the same question without installing anything:
+  `GET https://api.github.com/advisories?ecosystem=rubygems&per_page=100&affects=rack@2.2.26,nokogiri@1.18.0`
+  lists the advisories that affect those versions. Without `per_page` it returns only 30, and a
+  longer list continues on the page that the `Link` header names. Check a hit's source
+  repository before you report it: unrelated projects can share a package name.
 - When a hosting platform CLI is configured (`gh`, `glab`), read the repository's dependency
   alerts there.
 - For runtime candidates (Ruby, Node, the package manager), read the release announcements:
   they say when a release is a security release.
 
-Mark what you find in the row's notes, also for rows a cooldown holds back: the human may decide
-that such a fix is worth bypassing the cooldown for, and needs to see it to decide. When no audit
-tool is available, say so above the table, so the human knows security relevance was not checked.
-Do not install an audit tool for this.
+Mark what you find on the row with the security mark (see Phase 2), also on rows a cooldown
+holds back: the human may decide that such a fix is worth bypassing the cooldown for, and needs
+to see it to decide. When neither an audit tool nor the advisory database is available, say so
+above the table, so the human knows security relevance was not checked. Do not install an audit
+tool for this.
 
-For a runtime or tool (Ruby, Node, the package manager itself), look up the newest patch of the
-current major and the newest major, and offer each as a row.
+For each advisory, judge whether the application is affected, and give a short reason:
+
+- *likely affected*: the project uses what the advisory names (the function, the parser, the
+  config option) in code that runs in production.
+- *likely not affected*: only with evidence, e.g. the package is a development or test
+  dependency, the vulnerable function is never called, or the feature is switched off.
+- *unclear*: everything else, including an advisory too vague to check against the code.
+
+A wrong *likely not affected* can talk the human out of a fix they need, so when in doubt,
+write *unclear*.
+
+**License changes.** Look up the declared license of each row's target version in the registry
+metadata. Where it differs from the installed version's, mark the row with the license mark (see
+Phase 2). Transitive packages and the sweep follow in Phase 3.
 
 **The project's checks.** Use the `/pass-all-checks` skill's enumeration step to learn the
 project's linters, test runners, license check and asset build, and how the project runs them.
@@ -127,14 +164,25 @@ Print the candidate table and let the human choose. Every selectable row starts 
 | # | | Upgrade | From → To | Notes |
 |---|---|---|---|---|
 | 1 | 🟡 | Ruby | 4.0.6 → 4.0.9 | pinned in .ruby-version, Dockerfile (2 stages), CI image |
-| 2 | 🟡 | Node.js | 24.18.0 → 24.22.1 | security fixes; .nvmrc, Dockerfile asset stage |
-| 3 | 🟡 | Sweep: minor and patch updates | 23 gems, 14 packages | notable: rails 8.1.3 → 8.1.4, view_component 4.16 → 4.17 |
+| 2 | 🟡 | Node.js | 24.18.0 → 24.22.1 | **security:** CVE-2026-NNNNN, likely not affected (Node only builds assets); .nvmrc, Dockerfile asset stage |
+| 3 | 🟡 | Sweep: minor and patch updates | 23 gems, 14 packages | **security:** rack GHSA-aaaa-bbbb-cccc, likely affected (app accepts multipart uploads); notable: rails 8.1.3 → 8.1.4, view_component 4.16 → 4.17 |
 | 4 | 🟡 | good_job | 4.19 → 4.22 | minor, but ships 20 update migrations and a renamed setting |
 | 5 | 🟡 | vitest | 4.1 → 5.0 | major; migration guide lists changed defaults |
 | 6 | 🟡 | ransack | 4.3 → 5.0 | major; Gemfile pins `~> 4.0` with comment "5 breaks our sort helper" |
-| 7 | ⚪ | rubyzip | 2.4 → 3.0 | blocked: license_finder requires `< 3` |
-| 8 | ⚪ | makandra-rubocop | 17 → 18 | cooldown until 2026-10-29 |
+| 7 | 🟡 | acme-charts | 2.3 → 2.4 | **license:** MIT → BUSL-1.1 |
+| 8 | ⚪ | rubyzip | 2.4 → 3.0 | blocked: license_finder requires `< 3` |
+| 9 | ⚪ | makandra-rubocop | 17 → 18 | cooldown until 2026-10-29 |
 ```
+
+Two marks lead the notes wherever they apply, in bold so that they stand out:
+
+- **security:** with the IDs of the advisories the upgrade fixes (CVE or GHSA), each with
+  whether the application is likely affected and why (see Phase 1),
+- **license:** with the old and the new license (`MIT → BUSL-1.1`), for every change, also one the
+  project's license tooling already permits.
+
+On the sweep row, name the package with each mark. A mark stays on its row in every reprint of
+the table, in the report and in the final table.
 
 The lights:
 
@@ -145,7 +193,7 @@ The lights:
 - ⚪ not selectable (blocked, in cooldown). Shown for information, never asked about. When the
   human turns such a row green anyway, e.g. for a security fix inside the cooldown, do the
   upgrade through the package manager's exception mechanism or by installing the exact version,
-  and say so in the commit message.
+  and say so in the summary.
 
 The human switches lights by typing row numbers:
 
@@ -162,6 +210,11 @@ Re-print the whole table after every reply, table first and your text after it; 
 printed before the table scrolls out of view. Row numbers are stable for the whole round, also
 in the summary at the end.
 
+The human may turn a row into a replacement: another library instead of the new version (a fork
+with an acceptable license, a different test runner). Treat it like a major, with its own commit
+and tests first. When the human points at another of their projects that already did the same
+migration, use it as the reference for config, versions and CI.
+
 ## Phase 3: Check
 
 For every green row, find out what the upgrade needs besides the version number, and report it
@@ -175,12 +228,50 @@ and license changes. Also check what a direct upgrade drags along: a transitive 
 in with it (e.g. a linter pulling in a new major of a parser) is checked as part of this row, not
 as a row of its own.
 
+**Other dependencies count, too.** A changed behaviour can break another library that relies on
+it, not only the project's own code: an upload library whose records now copy their files on
+`#dup` breaks the counter cache gem that compares each record with a `#dup`. Where a change adds
+work on a hot path (a request, a sign-in, a bulk job), measure it.
+
+**Rows that touch each other.** A resolver accepts combinations that break at runtime, e.g. the
+old version of a plugin with the new major of the library it calls. For green rows that depend on
+each other, check that the old version of one works with the new version of the other. Where it
+does not, that fixes the commit order, or the two share a commit.
+
+**Test coverage.** For each green row and each notable bump in the sweep, find the tests that
+exercise the project's use of the library, and name the behaviour an upgrade could break that
+nothing tests. Draft only the tests needed to prove the upgrade; they go into a commit before
+it. In a Rails project, use the `/effective-rails-testing` skill to pick the kind of test.
+
+**What could look different.** For each green row, name what the upgrade could change in how the
+application looks, and how you will check it in Phase 5: renamed or redrawn icons, changed SVG
+or HTML output, a new version of a CSS framework. Behaviour a human would otherwise click
+through (a replaced editor, a changed form widget) gets a test instead, under the tests-first
+rule.
+
 **Sweep rows, too.** After computing the sweep, skim the lockfile diff for notable bumps: the
 framework, libraries with generators or migrations, anything whose minor releases are known to
 carry deprecations. Read their notes the same way. Small follow-ups (a renamed setting, a few
 style fixes) are made in the sweep commit and listed in the report. When a sweep item turns out
 to need substantial work, take it out of the sweep and give it a commit of its own; say so in
 the report.
+
+**What the sweep must not bring along.** Check the computed sweep for two things the human has
+not chosen. A new major, because a range allowed it or a transitive dependency did: hold it
+back, compute the sweep again, and add the major to the table as a row of its own. A release
+younger than the cooldown, transitive ones included: where the package manager does not enforce
+the cooldown itself, hold each such package at its newest release outside the cooldown. Hold
+back in the lockfile, e.g. by constraining the package only while you resolve, so that no pin
+stays in the manifest for a hold that ends within days. Both show up in the report below.
+
+**License changes.** For every green row and the computed sweep, transitive packages included,
+compare each package's declared license before and after: with the project's license tool, or
+from the packages' metadata where it has none. Mark every change on its row (see Phase 2). A new
+license that the project's license tooling already permits needs nothing more. A new identifier
+for the same license (e.g. its SPDX name) may get a permit, with a reason that says so. Every
+other change is the human's decision: a license the tooling does not permit, or any change in a
+project without license tooling. Put it in the report as a numbered decision, and never permit a
+new license yourself.
 
 **Copied-in config files.** When the project holds a file that the library's installer generated
 (an initializer, a config template, a CI snippet), re-base it instead of patching it:
@@ -198,9 +289,14 @@ what it would do. Note whether the migrations it adds are guarded and idempotent
 they need anything on deploy.
 
 **Report, then pause.** Print the table again, then one block per green row saying what the
-upgrade needs: nothing but the bump, or the config changes, code changes, generator runs and
-migrations you found, each in one line. The human may turn rows red here, or ask questions. Go on
-when they confirm.
+upgrade needs: nothing but the bump, or the config changes, code changes, generator runs,
+migrations, tests to add, visual checks and license changes that you found, each in one line. Keep it short, the
+report is for deciding: list the decisions the human has to make, numbered and with your
+recommendation, and give details when asked. Ask together for the permissions the work will
+need: new dependencies, a tool for the visual checks that the project lacks, and whether you
+may push the branch (e.g. so that CI runs the suite), unless the human's instructions or the
+project's already settle that. The human may turn rows red here, or ask questions. Go on when
+they confirm.
 
 ## Phase 4: Apply and commit
 
@@ -211,15 +307,24 @@ commit is verified with the toolchain it declares. Then the sweep. Then the othe
 dependency order: a library before the plugin that needs its new version (e.g. a bundler before
 a bundler plugin), a linter before the cops that come with it.
 
+**Tests first.** A row's new tests come in a commit right before it; tests for a notable bump in
+the sweep come right before the sweep. Run them green on the old version. For a test you expect the upgrade to break, bump the version without the fix, watch the
+test go red, then make the fix.
+
 **Making an upgrade.** Change the declared range in the manifest and let the package manager
 resolve conservatively (e.g. `bundle update <gem> --conservative`, `pnpm update <package>`),
 rather than adding the package anew: an add command can move a dependency between sections
 (`dependencies` to `devDependencies`), which breaks image builds that install without dev
 dependencies. Check the manifest diff for exactly that before committing.
 
-**A sweep that pulls in a major.** When the sweep's resolution brings a new major along (because
-a range allowed it, or a transitive dependency did), pin it back, redo the sweep, and offer the
-major as a row of its own. The human did not choose it yet.
+**The sweep as reported.** Apply the sweep as computed in Phase 3, with its holds. Should its
+resolution now bring along a major or a release inside the cooldown that was not there before,
+hold that back too.
+
+**When a row grows.** When an upgrade turns out to need much more work than the Phase 3 report
+said (code changes across many files, a dependency it breaks, a migration that rewrites data),
+stop that row and leave its commits out of the branch. Finish the rows that do not depend on
+it, then ask the human about it with what you found.
 
 **Runtime upgrades.** Touch every pin location from the discovery list in one commit, including
 Dockerfile stages, the CI image reference and the docs. When the CI image is built from a
@@ -227,9 +332,18 @@ Dockerfile in the repo, bump its tag and tell the human in the summary that the 
 rebuild and push before the branch can go through CI; until then CI may silently run the old
 runtime.
 
-**Commit messages.** Follow the project's conventions. Without any: `Upgrade to <library> <major>`
-for a single upgrade, `Update dependencies` or the sweep command itself (`bundle update && pnpm
-update`) for the sweep. Name the library correctly; re-read the subject against the manifest.
+**Commit messages.** Follow the project's conventions. Without any:
+
+- `Upgrade to <library> <version>` for a single upgrade, naming the major for a major
+  (`Upgrade to vitest 5`) and the minor otherwise (`Upgrade to good_job 4.22`),
+- `Upgrade to <a> <major>, <b> <major> and <c> <major>` for majors that share a commit,
+- `Update dependencies` or the sweep command itself (`bundle update && pnpm update`) for the
+  sweep.
+
+Name the library correctly; re-read the subject against the manifest. Write a subject line
+only, unless a reader searching the history needs a reason that is written nowhere else. How
+you made a change (a cooldown exception, a tool you used) goes into the summary, not into the
+commit.
 
 **Shared history stays as it is.** A commit that is already on the main branch, or on a branch
 colleagues work from, gets a follow-up commit with a clear subject, never a fixup. Rewriting an
@@ -244,9 +358,8 @@ branch still holds every commit it should.
 - The manifest diff shows only range changes, no section moves.
 - After a build-tool upgrade, the build output is compared with the output before (byte-identical
   apart from hashes, or differences you can explain).
-- The license check still passes. A transitive upgrade can change a package's declared license
-  identifier (e.g. to its SPDX name) without changing the license; a new permit needs a reason
-  that says so.
+- The license check still passes. A license change that shows up only now is handled as in
+  Phase 3; one that needs the human's decision stops its row, as when a row grows.
 - New required peer dependencies are satisfied; the package manager's peer check is clean.
 - A changed default that lives outside the repo (an environment variable on the servers, a
   hostname the callback URLs now use) goes into the summary for the human.
@@ -257,29 +370,46 @@ Every commit must stand on its own, so that `git bisect` and partial reverts wor
 
 **Per commit:** check out each commit in its own worktree with the runtime versions that commit
 declares, install dependencies from the lockfile, and run the fast checks from discovery:
-linters, JS tests, license check, asset build. Worktrees run in parallel. Fix a failure in the
-commit that caused it (amend or fixup into it), not in a trailing fix commit.
-
-**On the final tree:** run the full suite through the `/pass-all-checks` skill. For a small suite
-you may run it per commit instead.
+linters, JS tests, license check, asset build. Worktrees run in parallel; where worktrees are not
+available, a scratch clone of the repository does the same. Fix a failure in the commit that
+caused it (amend or fixup into it), not in a trailing fix commit. After regrouping commits
+(squash, fold, reorder), compare their trees (`git log --format=%T`) with the trees you already
+verified: a commit whose tree passed before needs no new run.
 
 **Then review** the hand-written parts (config alignment, code adaptations) with the
-`/self-review` skill, and fold the valid findings back into their commits.
+`/self-review` skill, and fold the valid findings back into their commits. Re-run the fast
+checks for every commit whose tree changed.
+
+**Visual checks:** check each item Phase 3 named yourself, on the reviewed commits. Start with
+what needs no browser: for an icon library, check that every icon name the project uses still
+exists in the new version (a missing icon usually renders as nothing and raises no error), and
+compare the old and new SVG source of each. Where only rendering shows the difference, take screenshots on the commit
+before the upgrade and on the upgrade commit, with the same browser, viewport and data, and
+with animations off. Reach pages behind a login, or pages that need records, through the
+project's own browser test setup (Capybara, Playwright, Cypress). Keep the screenshots out of
+the repository. Compare each pair by pixel diff with a small threshold, since fonts and
+antialiasing vary slightly between runs, then look at every pair that differs. Fix a breakage
+in the upgrade's commit, name an intended change (a redrawn icon) in the summary, and hand the
+human the before and after image of anything you cannot explain. After a fix, re-run the fast
+checks for that commit.
+
+**On the final tree:** run the full suite through the `/pass-all-checks` skill. It comes last so
+that no later fold invalidates it. For a small suite you may run it per commit instead.
 
 ## Phase 6: Hand off
 
 Print the final table with its lights, then a summary with these parts:
 
 - **Commits**, oldest first, each with one line on what it changed beyond the version number.
-- **What the human still has to do**: install the new runtime locally, run the install command
-  for their own environment, rebuild and push a CI image, set or rename an environment variable
-  on the servers, confirm a hostname, push the branch. Say plainly what you could not verify
-  (image builds, CI, deploys) and what would confirm it.
-- **Held back**: rows kept red by the human, rows in cooldown with the date they become
-  available, rows blocked by another dependency with the blocker's name. Suggest when to run
-  the next round.
-
-Never push. Never rewrite history that others have.
+- **What the human still has to do**: look at the visual differences you could not explain,
+  with their before and after images; decide about tests that only proved an upgrade; install
+  the new runtime locally, run the install command for their own environment, rebuild and push
+  a CI image, set or rename an environment variable on the servers, confirm a hostname, push
+  the branch if you did not. Say plainly what you could not verify (image builds, CI, deploys)
+  and what would confirm it.
+- **Held back**: rows kept red by the human, rows you stopped because they grew, rows in
+  cooldown with the date they become available, rows blocked by another dependency with the
+  blocker's name. Suggest when to run the next round.
 
 ## Begin your work
 
